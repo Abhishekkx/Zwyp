@@ -1,0 +1,31 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function isWebpUnder(maxBytes) {
+      return request.resource.size < maxBytes
+        && request.resource.contentType == 'image/webp';
+    }
+
+    match /listings/{uid}/{listingId}/{file} {
+      allow read: if true;
+      allow create: if isOwner(uid) && isWebpUnder(4 * 1024 * 1024) && file.matches('[A-Za-z0-9_]+[.]webp');
+      allow delete: if isOwner(uid);
+    }
+
+    match /avatars/{uid}/{file} {
+      allow read: if true;
+      allow create: if isOwner(uid) && isWebpUnder(1024 * 1024) && file.matches('[A-Za-z0-9_]+[.]webp');
+      allow delete: if isOwner(uid);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

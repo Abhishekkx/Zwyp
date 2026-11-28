@@ -1,0 +1,190 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function changedKeys() {
+      return incoming().diff(resource.data).affectedKeys();
+    }
+
+    function categories() {
+      return ['home', 'tech', 'fashion', 'books', 'sports', 'kids', 'tools', 'hobbies', 'vehicles', 'other'];
+    }
+
+    function isText(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    function isPerson(p) {
+      return p is map && p.keys().hasOnly(['name', 'photoURL']) && isText(p.name, 1, 40)
+        && (p.photoURL == null || p.photoURL is string);
+    }
+
+    match /users/{uid} {
+      function validProfile(d) {
+        return d.keys().hasOnly(['name', 'photoURL', 'photoPath', 'city', 'bio', 'swapCount', 'onboarded', 'createdAt'])
+          && isText(d.name, 1, 40)
+          && isText(d.city, 0, 40)
+          && isText(d.bio, 0, 200)
+          && (d.photoURL == null || d.photoURL is string)
+          && (d.photoPath == null || (d.photoPath is string && d.photoPath.matches('avatars/' + uid + '/.*')))
+          && d.onboarded is bool
+          && d.swapCount is int;
+      }
+
+      allow read: if true;
+      allow create: if isSelf(uid) && validProfile(incoming())
+        && incoming().swapCount == 0 && incoming().createdAt == request.time;
+      allow update: if isSelf(uid) && validProfile(incoming())
+        && incoming().createdAt == resource.data.createdAt
+        && (incoming().swapCount == resource.data.swapCount || incoming().swapCount == resource.data.swapCount + 1);
+      allow delete: if false;
+
+      match /saved/{listingId} {
+        allow read, delete: if isSelf(uid);
+        allow create: if isSelf(uid) && incoming().keys().hasOnly(['createdAt']) && incoming().createdAt == request.time;
+      }
+    }
+
+    match /listings/{listingId} {
+      function validListing(d) {
+        return d.keys().hasOnly([
+            'ownerId', 'owner', 'title', 'description', 'category', 'condition', 'city', 'wants',
+            'wantCategories', 'openToAnything', 'images', 'keywords', 'wantKeywords', 'status',
+            'createdAt', 'updatedAt'
+          ])
+          && isPerson(d.owner)
+          && isText(d.title, 3, 70)
+          && isText(d.description, 0, 800)
+          && d.category in categories()
+          && d.condition in ['new', 'like_new', 'good', 'fair']
+          && isText(d.city, 2, 40)
+          && isText(d.wants, 0, 160)
+          && d.wantCategories is list && d.wantCategories.size() <= 4
+          && d.openToAnything is bool
+          && (d.openToAnything || d.wants.size() >= 2 || d.wantCategories.size() > 0)
+          && d.images is list && d.images.size() >= 1 && d.images.size() <= 5
+          && d.keywords is list && d.keywords.size() <= 120
+          && d.wantKeywords is list && d.wantKeywords.size() <= 30
+          && d.status in ['active', 'swapped']
+          && d.updatedAt == request.time;
+      }
+
+      allow read: if true;
+      allow create: if signedIn() && incoming().ownerId == request.auth.uid
+        && validListing(incoming())
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time;
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid
+        && incoming().ownerId == resource.data.ownerId
+        && incoming().createdAt == resource.data.createdAt
+        && validListing(incoming());
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /offers/{offerId} {
+      function isParticipant() {
+        return signedIn() && request.auth.uid in resource.data.participants;
+      }
+
+      function listingAt(id) {
+        return get(/databases/$(database)/documents/listings/$(id)).data;
+      }
+
+      function stamped() {
+        return incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid;
+      }
+
+      function onlyOwnReadMarker() {
+        return !('readAt' in changedKeys())
+          || incoming().readAt.diff(resource.data.readAt).affectedKeys().hasOnly([request.auth.uid]);
+      }
+
+      function statusMove(from, to) {
+        return resource.data.status in from && incoming().status == to;
+      }
+
+      allow read: if signedIn() && (
+        resource == null
+        || resource.data.ownerId == request.auth.uid
+        || resource.data.fromId == request.auth.uid
+        || request.auth.uid in resource.data.participants
+      );
+
+      allow create: if signedIn()
+        && offerId == incoming().listingId + '_' + request.auth.uid
+        && incoming().keys().hasOnly([
+            'listingId', 'ownerId', 'fromId', 'participants', 'listing', 'offered', 'note', 'owner', 'from',
+            'status', 'doneBy', 'readAt', 'lastMessage', 'createdAt', 'updatedAt', 'updatedBy'
+          ])
+        && incoming().fromId == request.auth.uid
+        && incoming().ownerId != request.auth.uid
+        && incoming().participants == [incoming().ownerId, incoming().fromId]
+        && listingAt(incoming().listingId).ownerId == incoming().ownerId
+        && listingAt(incoming().listingId).status == 'active'
+        && (incoming().offered.id == null || listingAt(incoming().offered.id).ownerId == request.auth.uid)
+        && isText(incoming().offered.title, 2, 120)
+        && isText(incoming().note, 0, 400)
+        && isPerson(incoming().from)
+        && incoming().status == 'pending'
+        && incoming().doneBy == {}
+        && incoming().readAt.keys().hasOnly([request.auth.uid])
+        && incoming().lastMessage == null
+        && incoming().createdAt == request.time
+        && stamped();
+
+      allow update: if isParticipant() && onlyOwnReadMarker() && (
+        (changedKeys().hasOnly(['readAt']))
+        || (request.auth.uid == resource.data.ownerId
+            && (statusMove(['pending'], 'accepted') || statusMove(['pending'], 'declined'))
+            && changedKeys().hasOnly(['status', 'updatedAt', 'updatedBy', 'readAt']) && stamped())
+        || (request.auth.uid == resource.data.fromId && statusMove(['pending'], 'withdrawn')
+            && changedKeys().hasOnly(['status', 'updatedAt', 'updatedBy', 'readAt']) && stamped())
+        || (statusMove(['accepted'], 'cancelled')
+            && changedKeys().hasOnly(['status', 'updatedAt', 'updatedBy', 'readAt']) && stamped())
+        || (resource.data.status in ['accepted', 'completed']
+            && changedKeys().hasOnly(['lastMessage', 'updatedAt', 'updatedBy', 'readAt'])
+            && incoming().lastMessage.senderId == request.auth.uid
+            && isText(incoming().lastMessage.text, 1, 140)
+            && stamped())
+        || (resource.data.status == 'accepted'
+            && changedKeys().hasOnly(['doneBy', 'status', 'updatedAt', 'updatedBy', 'readAt'])
+            && incoming().doneBy.diff(resource.data.doneBy).affectedKeys().hasOnly([request.auth.uid])
+            && incoming().doneBy[request.auth.uid] == true
+            && (incoming().status == 'accepted'
+                || (incoming().status == 'completed' && incoming().doneBy.keys().hasAll(resource.data.participants)))
+            && stamped())
+      );
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function offer() {
+          return get(/databases/$(database)/documents/offers/$(offerId)).data;
+        }
+
+        allow read: if signedIn() && request.auth.uid in offer().participants;
+        allow create: if signedIn()
+          && request.auth.uid in offer().participants
+          && offer().status in ['accepted', 'completed']
+          && incoming().keys().hasOnly(['senderId', 'text', 'createdAt'])
+          && incoming().senderId == request.auth.uid
+          && isText(incoming().text, 1, 1000)
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}
