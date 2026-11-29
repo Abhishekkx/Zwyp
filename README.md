@@ -19,7 +19,7 @@ A barter website. Post something you no longer use, say what you would take for 
 | UI | React 19, TypeScript, React Router (lazy routes, view transitions) |
 | Styling | Tailwind CSS 4, Bricolage Grotesque + Instrument Sans, Phosphor icons |
 | Motion | Motion (sheets, tab pill, card loop), native View Transitions between pages |
-| Backend | Firebase Auth (email + Google), Cloud Firestore, Cloud Storage |
+| Backend | Firebase Auth (email + Google), Cloud Firestore, Cloudinary image storage and CDN |
 | Hosting | Vercel (static SPA) |
 
 ## Project structure
@@ -27,7 +27,7 @@ A barter website. Post something you no longer use, say what you would take for 
 ```
 src/
   lib/          firebase init, constants, keyword builder, image compression, formatting
-  services/     all Firestore and Storage access (listings, offers, users, storage)
+  services/     Firestore access plus Cloudinary image uploads (listings, offers, users, cloudinary)
   providers/    auth + profile, live trades, saved items, toasts
   components/
     ui/         buttons, sheet, field, avatar, segmented control, empty state
@@ -37,7 +37,6 @@ src/
   pages/        one file per route
 firestore.rules           security rules for every collection
 firestore.indexes.json    composite indexes for every query the app runs
-storage.rules             image upload rules
 ```
 
 ## Data model
@@ -51,7 +50,7 @@ listings/{listingId}
   ownerId, owner { name, photoURL }
   title, description, category, condition, city
   wants, wantCategories[], openToAnything
-  images[] { url, thumbUrl, path, thumbPath }
+  images[] { url, thumbUrl, publicId }
   keywords[], wantKeywords[]          search and matching tokens
   status: active | swapped
   createdAt, updatedAt
@@ -69,21 +68,22 @@ offers/{listingId_fromUid}           one offer per person per item
   messages/{messageId}               senderId, text, createdAt
 ```
 
-Storage:
+Cloudinary assets:
 
 ```
-listings/{uid}/{listingId}/{id}.webp         full size, max 1600px
-listings/{uid}/{listingId}/{id}_thumb.webp   card size, max 560px
-avatars/{uid}/{id}.webp                      400px
+zwyp/listings/{uid}/{listingId}/{publicId}   full image, compressed to max 1600px
+zwyp/avatars/{uid}/{publicId}                profile image, compressed to max 400px
 ```
+
+Listing thumbnails are generated as Cloudinary delivery transformations from the original upload, so each listing photo only uploads once. Existing listings with Firebase Storage image URLs continue to display; newly uploaded listing and profile photos use Cloudinary.
 
 Why it scales:
 
 - Feeds are cursor-paginated queries backed by composite indexes. Nothing loads a whole collection.
 - Cards and inboxes read denormalized snapshots (owner name, item title and thumbnail), so a list needs one query and no per-row lookups.
 - Offer ids are deterministic (`listingId_uid`), which blocks duplicate offers without a transaction.
-- Images are resized on the client and cached for a year, so Storage egress stays low.
-- The rules check ownership, field shapes, sizes and every allowed status change. A client cannot accept its own offer, edit someone else's listing, read a chat it is not part of, or upload anything but small WebP images into its own folder.
+- Images are resized on the client, thumbnails use Cloudinary transformations, and the CDN serves image variants close to users.
+- Firestore rules check ownership, field shapes, and every allowed status change. A client cannot accept its own offer, edit someone else's listing, or read a chat it is not part of.
 
 ## Run locally
 
@@ -93,11 +93,11 @@ cp .env.example .env.local    # fill in your Firebase web app config
 npm run dev
 ```
 
-Without any config the site shows a setup screen listing the keys it needs.
+Without Firebase and Cloudinary configuration the site shows a setup screen listing the keys it needs.
 
 ### Try it without a Firebase project
 
-The emulators run Auth, Firestore and Storage locally with the real security rules. They need Java 11+ on your PATH.
+The emulators run Auth and Firestore locally with the real Firestore rules. Photos still upload to Cloudinary, so configure a Cloudinary unsigned upload preset to try image uploads. The emulators need Java 11+ on your PATH.
 
 ```bash
 npm run emulators       # terminal 1
@@ -109,20 +109,25 @@ npm run dev:emulators   # terminal 2, uses .env.emulator
 1. Create a project at console.firebase.google.com and add a **Web app**. Copy its config into `.env.local`.
 2. **Authentication**: enable *Email/Password* and *Google*. Under *Settings → Authorized domains*, add your Vercel domain.
 3. **Firestore**: create a database in production mode.
-4. **Storage**: create the default bucket.
-5. Deploy the rules and indexes:
+4. Deploy the Firestore rules and indexes:
 
 ```bash
 npm i -g firebase-tools
 firebase login
 firebase use --add                       # pick your project
-firebase deploy --only firestore,storage
+firebase deploy --only firestore
 ```
+
+## Cloudinary setup
+
+1. Create a Cloudinary product environment and an **unsigned** image upload preset.
+2. Configure the preset to allow only WebP images, disable overwrites, and use the `zwyp` folder. The preset name and cloud name are public client configuration; do not put the Cloudinary API secret in any `VITE_` variable.
+3. Set `VITE_CLOUDINARY_CLOUD_NAME` and `VITE_CLOUDINARY_UPLOAD_PRESET` in `.env.local`.
 
 ## Deploy to Vercel
 
 1. Import the repository in Vercel. It detects Vite: build `npm run build`, output `dist`.
-2. Add the six `VITE_FIREBASE_*` variables under *Settings → Environment Variables*.
+2. Add the five `VITE_FIREBASE_*` variables and both `VITE_CLOUDINARY_*` variables under *Settings → Environment Variables*.
 3. Deploy, then add the domain to Firebase Auth's authorized domains.
 
 `vercel.json` rewrites every route to `index.html` and caches hashed assets for a year.

@@ -26,8 +26,11 @@ export interface Person {
 export interface ListingImage {
   url: string
   thumbUrl: string
-  path: string
-  thumbPath: string
+  /** Cloudinary public ID for newly uploaded images. */
+  publicId?: string
+  /** Legacy Firebase Storage fields retained while older listings are migrated. */
+  path?: string
+  thumbPath?: string
 }
 
 export interface Listing {

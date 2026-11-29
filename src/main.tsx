@@ -8,7 +8,7 @@ const App = lazy(() => import('@/App'))
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isFirebaseConfigured ? (
+    {isFirebaseConfigured && import.meta.env.VITE_CLOUDINARY_CLOUD_NAME && import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET ? (
       <Suspense fallback={null}>
         <App />
       </Suspense>

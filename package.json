@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:emulators": "vite --mode emulator",
-    "emulators": "firebase emulators:start --project demo-zwyp --only auth,firestore,storage",
+    "emulators": "firebase emulators:start --project demo-zwyp --only auth,firestore",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json"

@@ -4,7 +4,7 @@ import { ArrowLeftIcon, CheckIcon, PackageIcon } from '@phosphor-icons/react'
 import { useAuth } from '@/providers/AuthProvider'
 import { useToast } from '@/providers/ToastProvider'
 import { createListing, getListing, newListingId, updateListing } from '@/services/listings'
-import { deleteFiles, uploadListingImages } from '@/services/storage'
+import { uploadListingImages } from '@/services/cloudinary'
 import { PhotoPicker, type Photo } from '@/components/listing/PhotoPicker'
 import { Button, ButtonLink, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -53,7 +53,7 @@ export default function PostListing() {
       .then((l) => {
         if (!l || l.ownerId !== user.uid) return setForbidden(true)
         setOriginal(l)
-        setPhotos(l.images.map((image) => ({ key: image.path, kind: 'existing', image, preview: image.thumbUrl })))
+        setPhotos(l.images.map((image) => ({ key: image.publicId ?? image.path ?? image.url, kind: 'existing', image, preview: image.thumbUrl })))
         setTitle(l.title)
         setCategory(l.category)
         setCondition(l.condition)
@@ -111,8 +111,6 @@ export default function PostListing() {
 
       if (original) {
         await updateListing(listingId, draft, images)
-        const kept = new Set(images.map((img) => img.path))
-        await deleteFiles(original.images.filter((img) => !kept.has(img.path)).flatMap((img) => [img.path, img.thumbPath]))
         toast.success('Changes saved')
       } else {
         await createListing(listingId, user.uid, { name: profile.name, photoURL: profile.photoURL }, draft, images)

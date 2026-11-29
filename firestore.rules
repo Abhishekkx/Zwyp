@@ -39,7 +39,10 @@ service cloud.firestore {
           && isText(d.city, 0, 40)
           && isText(d.bio, 0, 200)
           && (d.photoURL == null || d.photoURL is string)
-          && (d.photoPath == null || (d.photoPath is string && d.photoPath.matches('avatars/' + uid + '/.*')))
+          && (d.photoPath == null || (d.photoPath is string && (
+            d.photoPath.matches('avatars/' + uid + '/.*')
+            || d.photoPath.matches('zwyp/avatars/' + uid + '/.*')
+          )))
           && d.onboarded is bool
           && d.swapCount is int;
       }

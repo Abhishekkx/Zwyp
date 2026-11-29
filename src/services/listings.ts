@@ -22,7 +22,6 @@ import {
 import { db } from '@/lib/firebase'
 import { CATEGORY_BY_ID, PAGE_SIZE } from '@/lib/constants'
 import { buildKeywords, buildWantKeywords, primarySearchToken } from '@/lib/keywords'
-import { deleteFiles } from '@/services/storage'
 import type { CategoryId, Listing, ListingDraft, ListingImage, ListingStatus, Person } from '@/types'
 
 const listingsCol = () => collection(db, 'listings')
@@ -99,7 +98,6 @@ export async function deleteListing(listing: Listing) {
   )
   batch.delete(doc(db, 'listings', listing.id))
   await batch.commit()
-  await deleteFiles(listing.images.flatMap((img) => [img.path, img.thumbPath]))
 }
 
 export async function getListing(id: string): Promise<Listing | null> {

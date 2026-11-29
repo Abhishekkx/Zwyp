@@ -15,7 +15,6 @@ import {
 } from 'firebase/firestore'
 import type { User } from 'firebase/auth'
 import { db } from '@/lib/firebase'
-import { deleteFiles } from '@/services/storage'
 import type { UserProfile } from '@/types'
 
 export function watchProfile(uid: string, onChange: (profile: UserProfile | null) => void, onError?: (e: Error) => void) {
@@ -79,7 +78,6 @@ export async function saveProfile(current: UserProfile, patch: ProfilePatch) {
   }
   await batch.commit()
 
-  if (current.photoPath && current.photoPath !== patch.photoPath) await deleteFiles([current.photoPath])
 }
 
 export function watchSavedIds(uid: string, onChange: (ids: string[]) => void) {
