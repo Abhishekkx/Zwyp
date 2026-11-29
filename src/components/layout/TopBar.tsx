@@ -1,10 +1,10 @@
 import { Link, NavLink } from 'react-router'
-import { PlusIcon } from '@phosphor-icons/react'
+import { PlusIcon, SignOutIcon } from '@phosphor-icons/react'
 import { useAuth } from '@/providers/AuthProvider'
 import { useTrades } from '@/providers/TradesProvider'
 import { Logo } from '@/components/ui/Logo'
 import { Avatar } from '@/components/ui/Avatar'
-import { ButtonLink } from '@/components/ui/Button'
+import { Button, ButtonLink } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 
 const LINKS = [
@@ -14,7 +14,7 @@ const LINKS = [
 ]
 
 export function TopBar({ hideOnMobile }: { hideOnMobile?: boolean }) {
-  const { user, profile } = useAuth()
+  const { user, profile, signOut } = useAuth()
   const { unread } = useTrades()
 
   return (
@@ -58,6 +58,9 @@ export function TopBar({ hideOnMobile }: { hideOnMobile?: boolean }) {
               <ButtonLink to="/post" size="sm" className="max-md:hidden" icon={<PlusIcon size={18} weight="bold" />}>
                 Post an item
               </ButtonLink>
+              <Button variant="ghost" size="sm" onClick={() => void signOut()} icon={<SignOutIcon size={16} weight="bold" />}>
+                Log out
+              </Button>
               <Link
                 to="/me"
                 viewTransition
